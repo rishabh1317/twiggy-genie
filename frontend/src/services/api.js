@@ -68,6 +68,42 @@ export function getCart(token){
     );
 }
 
+export function addCartItem(token,dishId,quantity=1){
+    return apiRequest(
+        "/api/cart/items",
+        "POST",
+        {dish_id:dishId,quantity},
+        token
+    );
+}
+
+export function setCartItemQuantity(token,dishId,quantity){
+    return apiRequest(
+        `/api/cart/items/${encodeURIComponent(dishId)}`,
+        "PATCH",
+        {quantity},
+        token
+    );
+}
+
+export function removeCartItem(token,dishId){
+    return apiRequest(
+        `/api/cart/items/${encodeURIComponent(dishId)}`,
+        "DELETE",
+        null,
+        token
+    );
+}
+
+export function clearCart(token){
+    return apiRequest(
+        "/api/cart",
+        "DELETE",
+        null,
+        token
+    );
+}
+
 export function trackOrder(token,orderId){
     return apiRequest(
         `/api/orders/${encodeURIComponent(orderId)}`,

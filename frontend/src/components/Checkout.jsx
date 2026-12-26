@@ -1,199 +1,200 @@
-import {useState} from "react";
+import {useEffect, useRef, useState} from "react";
+
 import {apiRequest} from "../services/api";
+import DishCard from "./DishCard";
+import Icon from "./Icon";
 
-export default function Checkout({
-    token,
-    preview,
-    onClose,
-    onPlaced
-}){
-
-    const [loading,setLoading]=useState(false);
-    const [additional,setAdditional]=useState(false);
-    const [error,setError]=useState("");
-
-    const cart=preview?.cart;
-    const items=cart?.items||[];
-    const total=cart?.total_amount;
-
-    const validPreview=(
+export default function Checkout({token, preview, onClose, onPlaced}) {
+    const [loading, setLoading] = useState(false);
+    const [additional, setAdditional] = useState(false);
+    const [error, setError] = useState("");
+    const modalRef = useRef(null);
+    const cart = preview?.cart;
+    const items = cart?.items || [];
+    const total = cart?.total_amount;
+    const validPreview = (
         Boolean(preview?.confirmation_id)
         && Number.isFinite(total)
-        && total>0
-        && items.length>0
+        && total > 0
+        && items.length > 0
     );
 
-    
-async function confirmOrder(){
+    useEffect(() => {
+        modalRef.current?.focus();
+        function handleKeyDown(event) {
+            if (event.key === "Escape" && !loading) {
+                onClose();
+            }
+        }
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [loading, onClose]);
 
-    if(loading||!validPreview){
-        return;
-    }
-
-    if(Date.now()>=Date.parse(preview.expires_at)){
-        setError("Order preview expired. Please create a new preview.");
-        return;
-    }
-
-    setLoading(true);
-    setError("");
-
-    try{
-
-        const body={
-            confirmation_id:preview.confirmation_id
-        };
-
-        const endpoint=additional
-            ?"/api/orders/approve-extra"
-            :"/api/orders/approve";
-
-        const approval=await apiRequest(
-            endpoint,
-            "POST",
-            body,
-            token
-        );
-
-        if(approval.extra_confirmation_required
-            && !approval.ready_to_place){
-
-            setAdditional(true);
+    async function confirmOrder() {
+        if (loading || !validPreview) {
             return;
         }
 
-        if(approval.ready_to_place!==true){
-
-            setError("Order is not ready to place.");
+        if (Date.now() >= Date.parse(preview.expires_at)) {
+            setError("This preview has expired. Create a fresh preview to continue.");
             return;
         }
 
-        const order=await apiRequest(
-            "/api/orders/place",
-            "POST",
-            body,
-            token
-        );
+        setLoading(true);
+        setError("");
 
-        onPlaced(order);
+        try {
+            const body = {confirmation_id: preview.confirmation_id};
+            const endpoint = additional
+                ? "/api/orders/approve-extra"
+                : "/api/orders/approve";
+            const approval = await apiRequest(endpoint, "POST", body, token);
 
-    }catch(err){
+            if (approval.extra_confirmation_required && !approval.ready_to_place) {
+                setAdditional(true);
+                return;
+            }
 
-        setError(err.message);
+            if (approval.ready_to_place !== true) {
+                setError("The order is not ready to place. Please review the preview.");
+                return;
+            }
 
-    }finally{
-
-        setLoading(false);
+            const order = await apiRequest("/api/orders/place", "POST", body, token);
+            onPlaced(order);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setLoading(false);
+        }
     }
-}
-
 
     return (
-
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-
-            <div className="bg-white rounded-xl p-6 w-full max-w-md space-y-4 max-h-[90vh] overflow-y-auto">
-
-                <h2 className="text-2xl font-bold">
-                    Confirm Your Order
-                </h2>
-
-                {items.map(item=>(
-                    <div
-                        key={item.dish_id}
-                        className="flex justify-between border-b pb-3"
-                    >
-                        <div>
-                            <p className="font-medium">
-                                {item.dish_name}
-                            </p>
-
-                            <p className="text-sm text-gray-500">
-                                Quantity: {item.quantity}
-                            </p>
-
-                            <p className="text-sm text-gray-500">
-                                ₹{item.unit_price} per item
-                            </p>
-                        </div>
-
-                        <span className="font-medium">
-                            ₹{item.subtotal}
-                        </span>
+        <div
+            className="modal-backdrop"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !loading) {
+                    onClose();
+                }
+            }}
+        >
+            <section
+                aria-labelledby="checkout-title"
+                aria-modal="true"
+                className="checkout-modal"
+                ref={modalRef}
+                role="dialog"
+                tabIndex="-1"
+            >
+                <header className="checkout-header">
+                    <span className="checkout-header-icon"><Icon name="receipt" size={20} /></span>
+                    <div>
+                        <p className="eyebrow">ALMOST THERE</p>
+                        <h2 id="checkout-title">
+                            {additional ? "One more confirmation" : "Review your order"}
+                        </h2>
                     </div>
-                ))}
+                    <button
+                        aria-label="Close checkout"
+                        className="icon-button modal-close"
+                        disabled={loading}
+                        onClick={onClose}
+                        type="button"
+                    >
+                        <Icon name="close" size={19} />
+                    </button>
+                </header>
 
-                <p>
-                    <strong>Address: </strong>
-                    {preview.delivery_address}
-                </p>
+                {additional && (
+                    <div className="extra-confirmation-banner" role="status">
+                        <span><Icon name="shield" size={18} /></span>
+                        <div>
+                            <strong>Please confirm the total again</strong>
+                            <p>This order is above ₹2,000 and needs an additional approval.</p>
+                        </div>
+                    </div>
+                )}
 
-                <p>
-                    <strong>ETA: </strong>
-                    {preview.eta_minutes} minutes
-                </p>
+                {preview.requires_extra_confirmation && !additional && (
+                    <div className="extra-confirmation-banner" role="note">
+                        <span><Icon name="shield" size={18} /></span>
+                        <div>
+                            <strong>Two confirmations required</strong>
+                            <p>This order is above ₹2,000. After your first confirmation, Genie will ask you to confirm the total once more.</p>
+                        </div>
+                    </div>
+                )}
 
-                <div className="border-t pt-3 flex justify-between font-bold text-lg">
-
-                    <span>Total</span>
-
-                    <span>
-                        {validPreview?`₹${total}`:"Unavailable"}
-                    </span>
-
+                <div className="checkout-details">
+                    <div className="checkout-detail-card">
+                        <span className="checkout-detail-icon"><Icon name="pin" size={17} /></span>
+                        <div>
+                            <span>DELIVERING TO</span>
+                            <strong>{preview.delivery_address || "Address not available"}</strong>
+                        </div>
+                    </div>
+                    <div className="checkout-detail-card">
+                        <span className="checkout-detail-icon"><Icon name="clock" size={17} /></span>
+                        <div>
+                            <span>ESTIMATED DELIVERY</span>
+                            <strong>{preview.eta_minutes} minutes</strong>
+                        </div>
+                    </div>
                 </div>
 
-                {preview.requires_extra_confirmation
-                    && !additional&&(
-                    <p className="bg-orange-100 text-orange-800 p-3 rounded-lg">
-                        Orders above ₹2000 require two confirmations.
+                <div className="checkout-items-heading">
+                    <h3>Order summary</h3>
+                    <span>{cart?.total_items || items.reduce((count, item) => count + item.quantity, 0)} items</span>
+                </div>
+                <div className="checkout-items">
+                    {items.map((item) => (
+                        <DishCard compact item={item} key={item.dish_id} />
+                    ))}
+                </div>
+
+                <div className="checkout-total">
+                    <span>Order total</span>
+                    <strong>{validPreview ? `₹${total}` : "Unavailable"}</strong>
+                </div>
+                <p className="checkout-total-note">
+                    Final total from your current cart preview.
+                </p>
+
+                {!validPreview && (
+                    <p className="checkout-error" role="alert">
+                        <Icon name="warning" size={17} />
+                        This preview is incomplete. Close it and create a new one.
                     </p>
                 )}
-
-                {additional&&(
-                    <p className="bg-orange-100 text-orange-800 p-3 rounded-lg">
-                        This order requires additional confirmation.
-                        Please confirm the amount again.
-                    </p>
-                )}
-
-                {!validPreview&&(
-                    <p className="text-red-600">
-                        Invalid order preview. Please cancel
-                        and generate a new preview.
-                    </p>
-                )}
-
-                {error&&(
-                    <p className="text-red-600">
+                {error && (
+                    <p className="checkout-error" role="alert">
+                        <Icon name="warning" size={17} />
                         {error}
                     </p>
                 )}
 
                 <button
-                    disabled={loading||!validPreview}
+                    className="checkout-confirm-button"
+                    disabled={loading || !validPreview}
                     onClick={confirmOrder}
-                    className="w-full bg-green-600 text-white rounded-lg p-3 disabled:opacity-50"
+                    type="button"
                 >
+                    {loading ? (
+                        <span className="button-spinner" />
+                    ) : (
+                        <Icon name={additional ? "shield" : "check"} size={18} />
+                    )}
                     {loading
-                        ?"Processing..."
-                        :!validPreview
-                        ?"Confirmation unavailable"
-                        :additional
-                        ?`Confirm ₹${total} again`
-                        :`Confirm ₹${total} order`}
+                        ? "Confirming…"
+                        : additional
+                            ? `Confirm ₹${total} again`
+                            : `Confirm order · ₹${total}`}
                 </button>
-
-                <button
-                    disabled={loading}
-                    onClick={onClose}
-                    className="w-full border rounded-lg p-3"
-                >
-                    Cancel
-                </button>
-
-            </div>
-
+                <p className="checkout-approval-note">
+                    <Icon name="lock" size={13} />
+                    Your order is placed only after you confirm.
+                </p>
+            </section>
         </div>
     );
 }
