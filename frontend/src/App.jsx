@@ -1,10 +1,11 @@
-import {useCallback, useEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useState} from "react";
 
 import Cart from "./components/Cart";
 import Chat from "./components/Chat";
 import Checkout from "./components/Checkout";
 import Icon from "./components/Icon";
 import Login from "./components/Login";
+import OrderHistory from "./components/OrderHistory";
 import OrderTracker from "./components/OrderTracker";
 import ProfileCard from "./components/ProfileCard";
 import {apiRequest, getCart, getProfile} from "./services/api";
@@ -77,7 +78,7 @@ export default function App() {
     const [error, setError] = useState("");
     const [mobileView, setMobileView] = useState("chat");
     const [activeNavigation, setActiveNavigation] = useState("chat");
-    const orderTrackerRef = useRef(null);
+    const [ordersVersion, setOrdersVersion] = useState(0);
 
     const refreshCart = useCallback(async () => {
         if (!token) {
@@ -153,7 +154,9 @@ export default function App() {
     function handlePlaced(order) {
         setOrderId(order.order_id || order.id);
         setPreview(null);
-        setMobileView("cart");
+        setActiveNavigation("orders");
+        setMobileView("orders");
+        setOrdersVersion((version) => version + 1);
         refreshCart();
     }
 
@@ -167,28 +170,12 @@ export default function App() {
         setError("");
         setMobileView("chat");
         setActiveNavigation("chat");
+        setOrdersVersion(0);
     }
 
     function navigate(id) {
         setActiveNavigation(id);
-        if (id === "chat") {
-            setMobileView("chat");
-            document.getElementById("conversation")?.scrollIntoView({
-                behavior: "smooth",
-                block: "start"
-            });
-            return;
-        }
-
-        setMobileView("cart");
-        if (id === "orders") {
-            window.setTimeout(() => {
-                orderTrackerRef.current?.scrollIntoView({
-                    behavior: "smooth",
-                    block: "start"
-                });
-            }, 0);
-        }
+        setMobileView(id);
     }
 
     if (!token) {
@@ -252,14 +239,57 @@ export default function App() {
                 )}
 
                 <div className="workspace">
-                    <main className="chat-pane" id="conversation">
-                        <Chat
-                            key={token}
-                            onCartChange={refreshCart}
-                            onPreview={setPreview}
-                            profile={profile}
-                            token={token}
-                        />
+                    <main className="primary-pane">
+                        <div
+                            aria-hidden={activeNavigation !== "chat"}
+                            className={`chat-pane${activeNavigation !== "chat" ? " view-inactive" : ""}`}
+                            id="conversation"
+                        >
+                            <Chat
+                                key={token}
+                                onCartChange={refreshCart}
+                                onPreview={setPreview}
+                                profile={profile}
+                                token={token}
+                            />
+                        </div>
+
+                        <section
+                            aria-hidden={activeNavigation !== "cart"}
+                            className={`main-section cart-page${activeNavigation !== "cart" ? " view-inactive" : ""}`}
+                        >
+                            <header className="main-section-header">
+                                <span className="section-icon cart-section-icon">
+                                    <Icon name="cart" size={18} />
+                                </span>
+                                <div>
+                                    <p className="eyebrow">YOUR PICKS, TOGETHER</p>
+                                    <h2>Your cart</h2>
+                                    <p>Review items and continue through secure checkout.</p>
+                                </div>
+                            </header>
+                            <div className="main-cart-content">
+                                <Cart
+                                    cart={cart}
+                                    loading={cartLoading || !cartLoaded}
+                                    onCartChange={refreshCart}
+                                    onCheckout={previewOrder}
+                                    previewLoading={previewLoading}
+                                    token={token}
+                                />
+                            </div>
+                        </section>
+
+                        <div
+                            aria-hidden={activeNavigation !== "orders"}
+                            className={`main-section orders-view${activeNavigation !== "orders" ? " view-inactive" : ""}`}
+                        >
+                            <OrderHistory
+                                key={token}
+                                refreshSignal={ordersVersion}
+                                token={token}
+                            />
+                        </div>
                     </main>
 
                     <aside className="commerce-panel" aria-label="Order details">
@@ -272,9 +302,7 @@ export default function App() {
                                 previewLoading={previewLoading}
                                 token={token}
                             />
-                            <div ref={orderTrackerRef} id="order-tracker">
-                                <OrderTracker key={orderId || "no-order"} orderId={orderId} token={token} />
-                            </div>
+                            <OrderTracker key={orderId || "no-order"} orderId={orderId} token={token} />
                             <ProfileCard profile={profile} />
                             <p className="panel-footnote">
                                 <Icon name="shield" size={14} />
@@ -287,8 +315,8 @@ export default function App() {
 
             <nav className="mobile-tabs" aria-label="Mobile navigation">
                 <button
-                    aria-current={mobileView === "chat" ? "page" : undefined}
-                    className={mobileView === "chat" ? "is-active" : ""}
+                    aria-current={activeNavigation === "chat" ? "page" : undefined}
+                    className={activeNavigation === "chat" ? "is-active" : ""}
                     onClick={() => navigate("chat")}
                     type="button"
                 >
@@ -296,8 +324,8 @@ export default function App() {
                     <span>Genie</span>
                 </button>
                 <button
-                    aria-current={mobileView === "cart" ? "page" : undefined}
-                    className={mobileView === "cart" ? "is-active" : ""}
+                    aria-current={activeNavigation === "cart" ? "page" : undefined}
+                    className={activeNavigation === "cart" ? "is-active" : ""}
                     onClick={() => navigate("cart")}
                     type="button"
                 >
@@ -305,7 +333,16 @@ export default function App() {
                         <Icon name="cart" size={20} />
                         {cartCount > 0 && <span>{cartCount}</span>}
                     </span>
-                    <span>Cart & orders</span>
+                    <span>Cart</span>
+                </button>
+                <button
+                    aria-current={activeNavigation === "orders" ? "page" : undefined}
+                    className={activeNavigation === "orders" ? "is-active" : ""}
+                    onClick={() => navigate("orders")}
+                    type="button"
+                >
+                    <Icon name="receipt" size={20} />
+                    <span>Orders</span>
                 </button>
             </nav>
 

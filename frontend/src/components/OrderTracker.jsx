@@ -1,6 +1,7 @@
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 
 import {API_URL} from "../services/api";
+import {getOrderTracking} from "../services/api";
 import Icon from "./Icon";
 
 const stages = [
@@ -11,10 +12,15 @@ const stages = [
     {id: "DELIVERED", title: "Delivered", detail: "Enjoy your meal", icon: "checkCircle"}
 ];
 
-export default function OrderTracker({token, orderId}) {
+export default function OrderTracker({token, orderId, onStatus}) {
     const [status, setStatus] = useState("PLACED");
     const [error, setError] = useState("");
     const [connecting, setConnecting] = useState(Boolean(orderId));
+    const onStatusRef = useRef(onStatus);
+
+    useEffect(() => {
+        onStatusRef.current = onStatus;
+    }, [onStatus]);
 
     useEffect(() => {
         if (!orderId) {
@@ -25,6 +31,16 @@ export default function OrderTracker({token, orderId}) {
 
         async function connect() {
             try {
+                const initial = await getOrderTracking(token, orderId);
+                if (controller.signal.aborted) {
+                    return;
+                }
+                setStatus(initial.status);
+                onStatusRef.current?.(initial.status);
+                if (["DELIVERED", "CANCELLED"].includes(initial.status)) {
+                    return;
+                }
+
                 const response = await fetch(
                     `${API_URL}/api/orders/${encodeURIComponent(orderId)}/stream`,
                     {
@@ -57,6 +73,7 @@ export default function OrderTracker({token, orderId}) {
                             if (line) {
                                 const data = JSON.parse(line.slice(5).trim());
                                 setStatus(data.status);
+                                onStatusRef.current?.(data.status);
                                 setConnecting(false);
                             }
                         }

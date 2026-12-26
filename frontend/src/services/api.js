@@ -112,3 +112,30 @@ export function trackOrder(token,orderId){
         token
     );
 }
+
+export function getOrders(token,page=1,limit=20){
+    return apiRequest(
+        `/api/orders?page=${page}&limit=${limit}`,
+        "GET",
+        null,
+        token
+    );
+}
+
+export function getOrderTracking(token,orderId){
+    return apiRequest(
+        `/api/orders/${encodeURIComponent(orderId)}/track`,
+        "GET",
+        null,
+        token
+    );
+}
+
+export function cancelOrder(token,orderId){
+    return apiRequest(
+        `/api/orders/${encodeURIComponent(orderId)}/cancel`,
+        "POST",
+        null,
+        token
+    );
+}
