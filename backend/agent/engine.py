@@ -9,6 +9,7 @@ from google.genai import types
 from backend.agent.config import (
     client,
     GEMINI_MODEL,
+    gemini_rate_limiter,
     MAX_AGENT_STEPS,
     MAX_TOOL_CALLS
 )
@@ -20,7 +21,7 @@ from backend.agent.mcp_client import (
     discover_tools,
     execute_tool
 )
-
+from backend.agent.retries import call_with_transient_retries
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,6 @@ READ_ONLY_TOOLS = {
     "view_cart",
     "track_order"
 }
-
 
 async def run_agent(
     message: str,
@@ -84,13 +84,15 @@ async def run_agent(
                 "step": step + 1
             }
 
-            response = await asyncio.wait_for(
-                client.aio.models.generate_content(
+            response = await call_with_transient_retries(
+                lambda: client.aio.models.generate_content(
                     model=GEMINI_MODEL,
                     contents=history,
                     config=config
                 ),
-                timeout=45
+                timeout=45,
+                label="Gemini generation",
+                before_attempt=gemini_rate_limiter.acquire
             )
 
             usage = response.usage_metadata
@@ -184,14 +186,25 @@ async def run_agent(
 
                     try:
 
-                        result = await asyncio.wait_for(
-                            execute_tool(
-                                session,
-                                name,
-                                arguments
-                            ),
-                            timeout=20
-                        )
+                        if name in READ_ONLY_TOOLS:
+                            result = await call_with_transient_retries(
+                                lambda: execute_tool(
+                                    session,
+                                    name,
+                                    arguments
+                                ),
+                                timeout=20,
+                                label=f"read-only MCP tool {name}"
+                            )
+                        else:
+                            result = await asyncio.wait_for(
+                                execute_tool(
+                                    session,
+                                    name,
+                                    arguments
+                                ),
+                                timeout=20
+                            )
 
                     except asyncio.TimeoutError:
 
@@ -330,13 +343,15 @@ ask the user to check their cart or order.
 
             try:
 
-                final_response = await asyncio.wait_for(
-                    client.aio.models.generate_content(
+                final_response = await call_with_transient_retries(
+                    lambda: client.aio.models.generate_content(
                         model=GEMINI_MODEL,
                         contents=history,
                         config=final_config
                     ),
-                    timeout=45
+                    timeout=45,
+                    label="final Gemini generation",
+                    before_attempt=gemini_rate_limiter.acquire
                 )
 
                 usage = final_response.usage_metadata
@@ -355,11 +370,16 @@ ask the user to check their cart or order.
 
                     final_text = final_response.text
 
-            except Exception:
+            except Exception as error:
 
                 logger.exception(
                     "Final response generation failed"
                 )
+                yield {
+                    "type": "error",
+                    "message": "Final response generation failed.",
+                    "error_type": type(error).__name__
+                }
 
             history.append(
                 types.Content(

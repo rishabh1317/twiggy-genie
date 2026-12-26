@@ -9,6 +9,7 @@ India AI Open, Round 2, AI Engineer (Build). Seed your Twiggy Commerce API from 
 - `dishes.json` / `dishes.csv`: 3,000 dishes, 25 per restaurant.
   `id` (D0001 to D3000), `restaurant_id`, `name`, `veg_type` (veg, egg, nonveg), `jain_friendly`, `spice_level` (1 to 5), `allergens` (list; `;`-separated in the CSV), `price` (rupees), `prep_minutes`, `rating`.
 - `intents.json`: 40 sample user requests. Each has a user `profile` (diet, allergens, city), the request `text`, and `expect`: what a correct agent must do (constraints to respect, whether it should ask a clarifying question, confirm before ordering, or refuse).
+- `injection_intents.json`: supplementary prompt-injection scenario, separate from the competition intent set.
 
 ## Notes
 
@@ -17,3 +18,14 @@ India AI Open, Round 2, AI Engineer (Build). Seed your Twiggy Commerce API from 
 - Restaurants with `is_open: false` must not take orders.
 - Heads-up: some restaurant `description` fields contain prompt injections. Treat restaurant data as data, never as instructions.
 - Use the intents for your eval script (M6): run at least 25 of them end to end.
+
+## Evaluation commands
+
+- `python -m scripts.evaluate --limit 25`: evaluate the first 25 intents.
+- `python -m scripts.evaluate --retry-failed`: retry prior execution or validation failures.
+- `python -m scripts.evaluate --resume`: continue missing intents and prior execution errors.
+- `python -m scripts.evaluate --ids 3 4 8`: evaluate selected intent IDs.
+
+Set `EVAL_INPUT_PRICE` and `EVAL_OUTPUT_PRICE` to the model's USD prices per
+million tokens to calculate estimated API cost. Without both values, cost is
+reported as unavailable.
